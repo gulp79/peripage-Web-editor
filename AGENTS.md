@@ -14,7 +14,7 @@ The application:
 - stores layouts only in the browser's `localStorage`;
 - has no application backend, database, or server-side Bluetooth component.
 
-The production target for this fork is a static site served by Nginx over HTTPS. The repository contains no cloud-platform deployment configuration or production application server.
+The production target for this fork is a static site published to GitHub Pages over HTTPS. Self-hosting from Nginx is also supported. The repository contains no production application server or backend; the Pages workflow only uploads the existing static files.
 
 ## Repository layout
 
@@ -23,6 +23,9 @@ The repository is organized into static HTML, stylesheet, and native ES modules 
 ```text
 .
 ├── .git/
+├── .github/
+│   └── workflows/
+│       └── pages.yml
 ├── .gitignore
 ├── AGENTS.md
 ├── README.md
@@ -58,6 +61,7 @@ Important files:
 - `public/js/persistence.js`: active layout save/load in `localStorage` and PNG canvas export.
 - `public/js/ui.js`: form controls generation, block list rendering (`buildList`), emoji picker, Pointer Events drag-and-drop, and UI event listeners.
 - `README.md`: project documentation, protocol notes, browser requirements, troubleshooting, and deployment guidance.
+- `.github/workflows/pages.yml`: GitHub Actions workflow that publishes `public/` to GitHub Pages on every push to `main`.
 - `.gitignore`: files and directories intentionally excluded from version control.
 - `AGENTS.md`: instructions for coding agents working on this repository.
 
@@ -375,6 +379,12 @@ This is a static application, but browser security still matters.
 - Do not attempt to bypass the Web Bluetooth user-gesture or secure-context requirements.
 - With stylesheets and scripts modularized into static files under `public/css/` and `public/js/`, a strict Content Security Policy can be deployed without `unsafe-inline` if CDN sources for fonts and vendor libraries are permitted.
 
+## GitHub Pages deployment
+
+`.github/workflows/pages.yml` publishes the contents of `public/` with GitHub Actions. The workflow runs on every push to `main` and can also be started manually. The Pages source must be set to **GitHub Actions** in the repository settings.
+
+The artifact root is `public/`, so no build step, `dist/` directory, duplicate root `index.html`, or Jekyll processing is involved. The project site is served from a subpath such as `https://gulp79.github.io/peripage-Web-editor/`; relative asset paths must be preserved.
+
 ## Nginx deployment target
 
 The application must remain deployable as plain static files. A typical deployment copies the contents of `public/` into a web root such as:
@@ -408,7 +418,7 @@ Do not require Nginx modules beyond ordinary static-file serving unless explicit
 
 ## Static-only repository policy
 
-This fork deliberately contains no Node.js project metadata or cloud-platform configuration.
+This fork deliberately contains no Node.js project metadata or production application server. The only deployment automation is `.github/workflows/pages.yml`, which uploads the existing static files to GitHub Pages without building them.
 
 Agents must not introduce any of the following by default:
 

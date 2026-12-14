@@ -62,7 +62,41 @@ This means:
 The repository contains only static files. Copy the **entire contents of `public/`** to any HTTPS
 web server root.
 
-### Nginx example
+### GitHub Pages (recommended for this fork)
+
+The workflow at `.github/workflows/pages.yml` publishes only the contents of `public/` with
+GitHub Actions. No build step, no `dist/` directory, and no duplicate `index.html` are needed.
+The project site is served from:
+
+```text
+https://gulp79.github.io/peripage-Web-editor/
+```
+
+Every push to `main` triggers a new deployment, so later commits update the live site
+automatically. A manual run is also available from the **Actions** tab.
+
+To enable GitHub Pages for the first time:
+
+1. Push the repository, including `.github/workflows/pages.yml`, to `main`.
+2. Open **Settings → Pages → Build and deployment**.
+3. Set **Source** to **GitHub Actions**.
+4. Open the **Actions** tab, select **Deploy static site to GitHub Pages**, and run the workflow
+   (or push another commit to `main`).
+5. Wait for the deployment to finish and open the URL shown in the workflow run.
+
+Notes:
+
+- GitHub Pages serves the site over HTTPS, which satisfies the Web Bluetooth secure-context
+  requirement.
+- The project site is hosted under the `/peripage-Web-editor/` subpath. The application uses
+  relative asset paths, so no base-path configuration is required.
+- Free GitHub Pages requires a public repository.
+- `localStorage` is scoped to the origin. Export layouts and presets from a previous domain and
+  import them again after moving to `github.io`.
+- The artifact is limited to `public/`, so `AGENTS.md`, `README.md`, and `Template&IA/` are not
+  published.
+
+### Nginx example (self-hosting)
 
 ```nginx
 server {
