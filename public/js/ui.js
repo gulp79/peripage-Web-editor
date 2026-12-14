@@ -3,8 +3,8 @@
    ========================================================================== */
 
 import { S, makeEl, byId, nextUid } from './state.js';
-import { FONTS, EMOJI, EMOJI_KEYWORDS } from './constants.js';
-import { BORDERS, paint, repaintWhenFontsReady } from './raster.js';
+import { FONTS, EMOJI, EMOJI_KEYWORDS, fontStack, clamp } from './constants.js';
+import { BORDERS, paint, repaintWhenFontsReady, getLast, setOnPainted } from './raster.js';
 import { saveLayout, loadLayout, exportPng } from './persistence.js';
 import {
   connect, disconnect, doPrint, probeChars, doTest, feedPaper, resetPrinter, selectCharacteristic
@@ -59,8 +59,7 @@ export function insertEmoji(ch){
   const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
   ta.value = ta.value.slice(0,a) + ch + ta.value.slice(b);
   el[key] = ta.value;
-  const item = ta.closest('.item');
-  if (item) item.querySelector('.ttl').textContent = title(el);
+  syncLeftBlockText(el, key);
   ta.focus();
   ta.selectionStart = ta.selectionEnd = a + ch.length;
   repaintWhenFontsReady();
@@ -193,6 +192,7 @@ export function bodyFor(el){
 }
 
 export function buildList(){
+  closeInlineEditor();
   const wrapEl = $('#list');
   if (!wrapEl) return;
   if (!S.els.length){
@@ -218,7 +218,7 @@ export function buildList(){
 
 /* ------------------------------------------------------------ grid overlay */
 const gridOv = document.createElement('div');
-Object.assign(gridOv.style, {position:'absolute', inset:'0', pointerEvents:'none', display:'none'});
+Object.assign(gridOv.style, {position:'absolute', inset:'0', pointerEvents:'none', display:'none', zIndex:'3'});
 
 export function drawGrid(){
   const z = S.zoom;
@@ -227,6 +227,316 @@ export function drawGrid(){
     `linear-gradient(to right, rgba(59,130,246,.35) 1px, transparent 1px),
      linear-gradient(to bottom, rgba(59,130,246,.35) 1px, transparent 1px)`;
   gridOv.style.backgroundSize = `${z}px ${z}px`;
+}
+
+/* ------------------------------------------------------------ preview inline editor */
+const previewOv = document.createElement('div');
+previewOv.id = 'previewOv';
+
+const pvSelected = document.createElement('div');
+pvSelected.id = 'pvSelected';
+
+const pvHover = document.createElement('div');
+pvHover.id = 'pvHover';
+const pvHoverBadge = document.createElement('span');
+pvHoverBadge.className = 'pv-badge';
+pvHover.appendChild(pvHoverBadge);
+
+const pvEditor = document.createElement('div');
+pvEditor.id = 'pvEditor';
+
+previewOv.append(pvSelected, pvHover, pvEditor);
+
+const pvState = { id: null, type: null, inputEl: null, barEl: null };
+
+function kindHint(type){
+  if (type === 'text')    return 'TEXT · Click to edit';
+  if (type === 'qr')      return 'QR · Click to edit';
+  if (type === 'barcode') return 'BARCODE · Click to edit';
+  if (type === 'card')    return 'CARD · Click to edit';
+  if (type === 'image')   return 'IMAGE · Click to select';
+  if (type === 'rule')    return 'DIVIDER · Click to select';
+  if (type === 'space')   return 'SPACER · Click to select';
+  return String(type || '').toUpperCase();
+}
+
+function visualBounds(r, z){
+  if (r.type === 'rule' || r.type === 'space'){
+    return { top: r.y0 * z, height: Math.max(6, (r.y1 - r.y0) * z) };
+  }
+  const hDots = Math.max(4, r.contentY1 - r.contentY0);
+  return { top: r.contentY0 * z, height: Math.max(8, hDots * z) };
+}
+
+function hitRegion(clientY){
+  const cv = $('#cv');
+  const last = getLast();
+  if (!cv || !last?.regions?.length || !last.h) return null;
+  const rect = cv.getBoundingClientRect();
+  if (!rect.height || clientY < rect.top || clientY > rect.bottom) return null;
+  const yDot = (clientY - rect.top) * (last.h / rect.height);
+  return last.regions.find(r => yDot >= r.y0 && yDot < r.y1) || last.regions[last.regions.length - 1];
+}
+
+function syncLeftBlockText(el, key){
+  const item = $(`#list .item[data-item="${el.id}"]`);
+  if (!item) return;
+  const ttl = item.querySelector('.ttl');
+  if (ttl) ttl.textContent = title(el);
+  const fld = item.querySelector(`[data-id="${el.id}"][data-k="${key}"]`);
+  if (fld && fld !== document.activeElement && fld.value !== el[key]) fld.value = el[key];
+}
+
+function updateListSelection(scroll){
+  $$('#list .item').forEach(node => {
+    node.classList.toggle('sel', +node.dataset.item === S.sel);
+  });
+  if (scroll && S.sel != null){
+    $(`#list .item[data-item="${S.sel}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function hideHover(){
+  pvHover.style.display = 'none';
+  const cv = $('#cv');
+  if (cv) cv.style.cursor = '';
+}
+
+function showHover(r){
+  if (!r || pvState.id === r.id){
+    hideHover();
+    return;
+  }
+  const b = visualBounds(r, S.zoom);
+  pvHover.style.display = 'block';
+  pvHover.style.top = Math.round(b.top) + 'px';
+  pvHover.style.height = Math.round(b.height) + 'px';
+  pvHoverBadge.textContent = kindHint(r.type);
+  pvHoverBadge.classList.toggle('inside', b.top < 24);
+  const cv = $('#cv');
+  if (cv) cv.style.cursor = r.type === 'text' ? 'text' : 'pointer';
+}
+
+function closeInlineEditor(){
+  if (pvState.id == null && pvEditor.style.display !== 'block') return;
+  pvState.id = null;
+  pvState.type = null;
+  pvState.inputEl = null;
+  pvState.barEl = null;
+  pvEditor.style.display = 'none';
+  pvEditor.innerHTML = '';
+  syncPreviewOverlay();
+}
+
+function expandInLeftPanel(el, focusKey){
+  if (!el) return;
+  el.collapsed = false;
+  S.sel = el.id;
+  buildList();
+  const item = $(`#list .item[data-item="${el.id}"]`);
+  item?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (focusKey){
+    const fld = item?.querySelector(`[data-id="${el.id}"][data-k="${focusKey}"]`);
+    fld?.focus();
+  }
+}
+
+function syncInlineEditorGeometry(){
+  if (pvState.id == null) return;
+  const el = byId(pvState.id);
+  const r = getLast()?.regions?.find(x => x.id === pvState.id);
+  if (!el || !r){
+    closeInlineEditor();
+    return;
+  }
+  const z = S.zoom;
+  const b = visualBounds(r, z);
+  pvEditor.style.display = 'block';
+  pvEditor.style.top = Math.round(b.top) + 'px';
+
+  if (el.type === 'text' && pvState.inputEl){
+    const ta = pvState.inputEl;
+    const size = Math.max(6, el.size|0);
+    const lh = Math.round(size * clamp(el.lineHeight, 0.8, 3));
+    ta.style.fontFamily = fontStack(el.family);
+    ta.style.fontSize = (size * z) + 'px';
+    ta.style.lineHeight = (lh * z) + 'px';
+    ta.style.fontWeight = el.bold ? '700' : '400';
+    ta.style.fontStyle = el.italic ? 'italic' : 'normal';
+    ta.style.textAlign = el.align || 'left';
+    ta.style.letterSpacing = ((el.tracking|0) * z) + 'px';
+    ta.style.padding = `0 ${2 * z}px`;
+    ta.style.background = el.invert ? '#000000' : '#ffffff';
+    ta.style.color = el.invert ? '#ffffff' : '#000000';
+    ta.style.caretColor = el.invert ? '#60A5FA' : '#2563EB';
+    if (ta !== document.activeElement && ta.value !== el.text) ta.value = el.text;
+    const targetH = Math.max(Math.round(b.height), 14);
+    ta.style.height = targetH + 'px';
+    if (ta.scrollHeight > ta.clientHeight + 3){
+      ta.style.height = ta.scrollHeight + 'px';
+    }
+    if (pvState.barEl){
+      pvState.barEl.classList.toggle('below', b.top < 42);
+    }
+  } else if ((el.type === 'qr' || el.type === 'barcode') && pvState.inputEl){
+    pvEditor.style.paddingTop = Math.round(b.height) + 'px';
+    const fld = pvState.inputEl;
+    if (fld !== document.activeElement && fld.value !== el.value) fld.value = el.value;
+  }
+}
+
+function syncPreviewOverlay(){
+  const cv = $('#cv');
+  const last = getLast();
+  if (cv){
+    previewOv.style.height = (cv.clientHeight || cv.height || 0) + 'px';
+  }
+  const selR = (S.sel != null && pvState.id !== S.sel)
+    ? last?.regions?.find(x => x.id === S.sel)
+    : null;
+  if (selR){
+    const b = visualBounds(selR, S.zoom);
+    pvSelected.style.display = 'block';
+    pvSelected.style.top = Math.round(b.top) + 'px';
+    pvSelected.style.height = Math.round(b.height) + 'px';
+  } else {
+    pvSelected.style.display = 'none';
+  }
+  if (pvState.id != null) syncInlineEditorGeometry();
+}
+
+function openInlineEditor(el, r){
+  if (!el || !r) return;
+  hideHover();
+  if (el.type !== 'text' && el.type !== 'qr' && el.type !== 'barcode'){
+    const focusKey = el.type === 'card' ? 'to' : el.type === 'space' ? 'height' : el.type === 'rule' ? 'thickness' : null;
+    expandInLeftPanel(el, focusKey);
+    return;
+  }
+
+  pvEditor.innerHTML = '';
+  pvEditor.style.paddingTop = '0px';
+  pvState.id = el.id;
+  pvState.type = el.type;
+  pvState.inputEl = null;
+  pvState.barEl = null;
+
+  if (el.type === 'text'){
+    const bar = document.createElement('div');
+    bar.className = 'pv-bar';
+    bar.innerHTML = `
+      <span class="pv-kind">Text</span>
+      <button type="button" data-pv="emoji" title="Insert emoji">😀</button>
+      <button type="button" data-pv="upper" title="Uppercase">AA</button>
+      <button type="button" data-pv="lower" title="Lowercase">aa</button>
+      <button type="button" data-pv="panel" title="Edit style & options in left panel">⚙</button>
+      <button type="button" class="done" data-pv="done" title="Done (Esc / Ctrl+Enter)">✓</button>
+    `;
+
+    const ta = document.createElement('textarea');
+    ta.className = 'pv-ta';
+    ta.rows = 1;
+    ta.spellcheck = false;
+    ta.value = el.text;
+    ta.setAttribute('aria-label', 'Edit text block');
+
+    ta.addEventListener('input', () => {
+      el.text = ta.value;
+      syncLeftBlockText(el, 'text');
+      paint();
+    });
+    ta.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape'){
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeInlineEditor();
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter'){
+        ev.preventDefault();
+        closeInlineEditor();
+      }
+    });
+
+    bar.addEventListener('pointerdown', ev => ev.preventDefault());
+    bar.addEventListener('click', ev => {
+      const btn = ev.target.closest('[data-pv]');
+      if (!btn) return;
+      ev.stopPropagation();
+      const act = btn.dataset.pv;
+      if (act === 'emoji') openEmoji(ta, el, 'text');
+      else if (act === 'upper' || act === 'lower'){
+        ta.value = el.text = act === 'upper' ? el.text.toUpperCase() : el.text.toLowerCase();
+        syncLeftBlockText(el, 'text');
+        paint();
+        ta.focus();
+      } else if (act === 'panel'){
+        expandInLeftPanel(el, 'text');
+      } else if (act === 'done'){
+        closeInlineEditor();
+      }
+    });
+
+    pvEditor.append(bar, ta);
+    pvState.inputEl = ta;
+    pvState.barEl = bar;
+    syncPreviewOverlay();
+    ta.focus();
+    const len = ta.value.length;
+    ta.setSelectionRange(len, len);
+    return;
+  }
+
+  /* qr or barcode */
+  const pop = document.createElement('div');
+  pop.className = 'pv-popover';
+
+  const hdr = document.createElement('div');
+  hdr.className = 'pv-pop-hdr';
+  hdr.innerHTML = `
+    <span class="pv-kind">${el.type === 'qr' ? 'QR Content' : 'Barcode Value'}</span>
+    <span style="flex:1"></span>
+    <button type="button" data-pv="panel" title="Edit options in left panel">⚙ Options</button>
+    <button type="button" class="done" data-pv="done" title="Done (Esc)">✓</button>
+  `;
+
+  const fld = el.type === 'qr' ? document.createElement('textarea') : document.createElement('input');
+  if (el.type === 'barcode') fld.type = 'text';
+  fld.value = el.value;
+  fld.setAttribute('aria-label', el.type === 'qr' ? 'Edit QR value' : 'Edit barcode value');
+
+  fld.addEventListener('input', () => {
+    el.value = fld.value;
+    syncLeftBlockText(el, 'value');
+    paint();
+  });
+  fld.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape'){
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeInlineEditor();
+    } else if (el.type === 'barcode' && ev.key === 'Enter'){
+      ev.preventDefault();
+      closeInlineEditor();
+    } else if (el.type === 'qr' && (ev.ctrlKey || ev.metaKey) && ev.key === 'Enter'){
+      ev.preventDefault();
+      closeInlineEditor();
+    }
+  });
+
+  hdr.addEventListener('click', ev => {
+    const btn = ev.target.closest('[data-pv]');
+    if (!btn) return;
+    ev.stopPropagation();
+    const act = btn.dataset.pv;
+    if (act === 'panel') expandInLeftPanel(el, 'value');
+    else if (act === 'done') closeInlineEditor();
+  });
+
+  pop.append(hdr, fld);
+  pvEditor.appendChild(pop);
+  pvState.inputEl = fld;
+  syncPreviewOverlay();
+  fld.focus();
+  if (fld.select) fld.select();
 }
 
 /* ------------------------------------------------------------ drag reorder */
@@ -261,10 +571,52 @@ function endDrag(){
 /* ------------------------------------------------------------ event bindings */
 export function initUI(){
   const paper = $('#paper');
-  if (paper && !paper.contains(gridOv)){
-    paper.appendChild(gridOv);
+  if (paper){
+    if (!paper.contains(previewOv)) paper.appendChild(previewOv);
+    if (!paper.contains(gridOv)) paper.appendChild(gridOv);
+
+    paper.addEventListener('pointermove', ev => {
+      if (ev.pointerType === 'touch') return;
+      if (ev.target.closest('#pvEditor') || ev.target.closest('.tearline')){
+        hideHover();
+        return;
+      }
+      showHover(hitRegion(ev.clientY));
+    });
+    paper.addEventListener('pointerleave', hideHover);
+
+    paper.addEventListener('click', ev => {
+      if (ev.target.closest('#pvEditor') || ev.target.closest('.tearline')) return;
+      const r = hitRegion(ev.clientY);
+      if (!r) return;
+      const el = byId(r.id);
+      if (!el) return;
+      S.sel = el.id;
+      updateListSelection(true);
+      openInlineEditor(el, r);
+    });
   }
 
+  const stage = $('#stage');
+  if (stage){
+    stage.addEventListener('click', ev => {
+      if (ev.target.closest('#paper')) return;
+      closeInlineEditor();
+      if (S.sel != null){
+        S.sel = null;
+        updateListSelection(false);
+        syncPreviewOverlay();
+      }
+    });
+  }
+
+  document.addEventListener('pointerdown', ev => {
+    if (pvState.id == null) return;
+    if (ev.target.closest('#pvEditor') || ev.target.closest('#emojiModal') || ev.target.closest('#paper')) return;
+    closeInlineEditor();
+  });
+
+  setOnPainted(syncPreviewOverlay);
   setOnPresetLoaded(buildList);
 
   const listEl = $('#list');
@@ -612,7 +964,8 @@ export function initUI(){
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape') {
       if (!$('#emojiModal')?.hidden) closeEmoji();
-      if (!$('#presetModal')?.hidden) closePresetModal();
+      else if (!$('#presetModal')?.hidden) closePresetModal();
+      else if (pvState.id != null) closeInlineEditor();
     }
   });
 

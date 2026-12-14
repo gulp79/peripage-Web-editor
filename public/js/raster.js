@@ -6,9 +6,14 @@ import { S } from './state.js';
 import { clamp, EMOJI_FACE, fontStack } from './constants.js';
 import { $ } from './dom.js';
 
-export let LAST = { mono: new Uint8Array(0), w: 384, h: 0 };
+export let LAST = { mono: new Uint8Array(0), w: 384, h: 0, regions: [] };
 export const getLast = () => LAST;
 export const setLast = val => { LAST = val; };
+
+let onPaintedCallback = null;
+export function setOnPainted(fn){
+  onPaintedCallback = fn;
+}
 
 export async function ensureFonts(){
   if (!document.fonts) return;
@@ -307,15 +312,18 @@ export function renderCard(el, W){
 
 /* --------------------------------------------------- per-element rasterising */
 export function renderEl(el, W){
-  const pad = el.before|0, padAfter = el.after|0;
+  const pad = Math.max(0, el.before|0), padAfter = Math.max(0, el.after|0);
   const wrapPad = (mono, h) => {
     const H = pad + h + padAfter;
     const out = new Uint8Array(W*H);
     out.set(mono, pad*W);
-    return { mono: out, h: H };
+    return { mono: out, h: H, contentOffset: pad, contentH: h };
   };
 
-  if (el.type === 'space') return { mono:new Uint8Array(W*Math.max(1,el.height|0)), h:Math.max(1,el.height|0) };
+  if (el.type === 'space'){
+    const h = Math.max(1, el.height|0);
+    return { mono:new Uint8Array(W*h), h, contentOffset: 0, contentH: h };
+  }
 
   if (el.type === 'rule'){
     const t = clamp(el.thickness|0, 1, 40), inset = clamp(el.inset|0, 0, W/2-4);
@@ -351,7 +359,7 @@ export function renderEl(el, W){
   }
 
   if (el.type === 'image'){
-    if (!el._img || !el._img.width) return { mono:new Uint8Array(W*2), h:2 };
+    if (!el._img || !el._img.width) return { mono:new Uint8Array(W*2), h:2, contentOffset: 0, contentH: 2 };
     const iw = Math.max(1, Math.round(W * clamp(el.scale,5,100)/100));
     const ih = Math.max(1, Math.round(el._img.height * (iw/el._img.width)));
     const ctx = blankCtx(W, ih);
@@ -434,18 +442,30 @@ export function renderEl(el, W){
     ctx.drawImage(tmp, alignX(el.align, bw, W), 0, bw, bh);
     return wrapPad(toMono(lumFrom(ctx,W,bh), W, bh, 'threshold', 150), bh);
   }
-  return { mono:new Uint8Array(W), h:1 };
+  return { mono:new Uint8Array(W), h:1, contentOffset: 0, contentH: 1 };
 }
 
 /* --------------------------------------------------------- full composition */
 export function compose(){
   const W = S.width;
-  const parts = S.els.map(el => renderEl(el, W));
+  const parts = S.els.map(el => ({ el, ...renderEl(el, W) }));
   const H = Math.max(1, parts.reduce((a,p) => a + p.h, 0));
   const mono = new Uint8Array(W*H);
+  const regions = [];
   let y = 0;
-  for (const p of parts){ mono.set(p.mono, y*W); y += p.h; }
-  LAST = { mono, w:W, h:H };
+  for (const p of parts){
+    mono.set(p.mono, y*W);
+    regions.push({
+      id: p.el.id,
+      type: p.el.type,
+      y0: y,
+      y1: y + p.h,
+      contentY0: y + (p.contentOffset || 0),
+      contentY1: y + (p.contentOffset || 0) + (p.contentH ?? p.h),
+    });
+    y += p.h;
+  }
+  LAST = { mono, w:W, h:H, regions };
   return LAST;
 }
 
@@ -478,6 +498,7 @@ export function paint(){
   if (pillDims) pillDims.textContent = `${w} × ${h} dots`;
   const pillBytes = $('#pillBytes');
   if (pillBytes) pillBytes.textContent = `${(Math.ceil(w/8)*h/1024).toFixed(1)} KiB raster`;
+  if (onPaintedCallback) onPaintedCallback();
 }
 
 export function packRows(mono, w, h){
