@@ -14,7 +14,7 @@ The application:
 - stores layouts only in the browser's `localStorage`;
 - has no application backend, database, or server-side Bluetooth component.
 
-The production target for this fork is a static site published to GitHub Pages over HTTPS. Self-hosting from Nginx is also supported. The repository contains no production application server or backend; the Pages workflow only uploads the existing static files.
+The production target for this fork is a static site published to GitHub Pages over HTTPS at `https://peripage.migiofra.qzz.io/`. Self-hosting from Nginx is also supported. The repository contains no production application server or backend; the Pages workflow only uploads the existing static files.
 
 ## Repository layout
 
@@ -383,7 +383,7 @@ This is a static application, but browser security still matters.
 
 `.github/workflows/pages.yml` publishes the contents of `public/` with GitHub Actions. The workflow runs on every push to `main` and can also be started manually. The Pages source must be set to **GitHub Actions** in the repository settings.
 
-The artifact root is `public/`, so no build step, `dist/` directory, duplicate root `index.html`, or Jekyll processing is involved. The project site is served from a subpath such as `https://gulp79.github.io/peripage-Web-editor/`; relative asset paths must be preserved.
+The artifact root is `public/`, so no build step, `dist/` directory, duplicate root `index.html`, or Jekyll processing is involved. The site uses the custom domain `https://peripage.migiofra.qzz.io/`, configured in **Settings → Pages → Custom domain**; relative asset paths must be preserved.
 
 ## Nginx deployment target
 

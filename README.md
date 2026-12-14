@@ -4,6 +4,8 @@ A static browser application that composes a receipt and prints it straight to a
 PeriPage A6 or A6 Mini thermal printer over **Web Bluetooth**. No native app, no driver,
 no installation.
 
+Live site: **https://peripage.migiofra.qzz.io/** (GitHub Pages).
+
 The site is built with static HTML, CSS, and browser-native ES modules under `public/`.
 It must be served over **HTTPS** (or `http://localhost` during development) from a web server.
 It connects directly from the browser to the printer via BLE GATT — the server only delivers
@@ -66,10 +68,10 @@ web server root.
 
 The workflow at `.github/workflows/pages.yml` publishes only the contents of `public/` with
 GitHub Actions. No build step, no `dist/` directory, and no duplicate `index.html` are needed.
-The project site is served from:
+The site is published with the custom domain:
 
 ```text
-https://gulp79.github.io/peripage-Web-editor/
+https://peripage.migiofra.qzz.io/
 ```
 
 Every push to `main` triggers a new deployment, so later commits update the live site
@@ -82,17 +84,17 @@ To enable GitHub Pages for the first time:
 3. Set **Source** to **GitHub Actions**.
 4. Open the **Actions** tab, select **Deploy static site to GitHub Pages**, and run the workflow
    (or push another commit to `main`).
-5. Wait for the deployment to finish and open the URL shown in the workflow run.
+5. Wait for the deployment to finish and open **https://peripage.migiofra.qzz.io/**.
 
 Notes:
 
-- GitHub Pages serves the site over HTTPS, which satisfies the Web Bluetooth secure-context
-  requirement.
-- The project site is hosted under the `/peripage-Web-editor/` subpath. The application uses
-  relative asset paths, so no base-path configuration is required.
+- The custom domain is configured in **Settings → Pages → Custom domain**; GitHub Pages provides
+  HTTPS, which satisfies the Web Bluetooth secure-context requirement.
+- The site is served at the domain root. The application uses relative asset paths, so no
+  base-path configuration is required.
 - Free GitHub Pages requires a public repository.
 - `localStorage` is scoped to the origin. Export layouts and presets from a previous domain and
-  import them again after moving to `github.io`.
+  import them again after moving to the custom domain.
 - The artifact is limited to `public/`, so `AGENTS.md`, `README.md`, and `Template&IA/` are not
   published.
 
