@@ -35,6 +35,9 @@ export function resolveProtocol(){
   return 'peripage';
 }
 
+export const YHK_DENSITY = [25, 40, 55]; // light (WalkPrint default), normal, dark
+let pendingYhkQuery = null;
+
 export function updateProtocolBadge(){
   const info = $('#protocolInfo');
   if (info) {
@@ -48,10 +51,11 @@ export function updateProtocolBadge(){
       info.textContent = `Manual: ${PROTOCOL_LABELS[S.protocol]}`;
     }
   }
+  const isYhk = resolveProtocol() === 'yhk';
   const btnStatus = $('#btnStatus');
-  if (btnStatus) {
-    btnStatus.hidden = resolveProtocol() !== 'yhk';
-  }
+  if (btnStatus) btnStatus.hidden = !isYhk;
+  const yhkHeatRow = $('#yhkHeatRow');
+  if (yhkHeatRow) yhkHeatRow.hidden = !isYhk;
 }
 
 export function setProtocol(mode){
@@ -70,8 +74,11 @@ export function setProtocol(mode){
 
 export const shortUuid = u => {
   if (!u) return '';
-  const m = /^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/.exec(u);
-  return m ? m[1] : String(u).slice(0,8);
+  const m16 = /^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/.exec(u);
+  if (m16) return m16[1];
+  const mIssc = /^49535343-([0-9a-f]{4})-/.exec(u);
+  if (mIssc) return `issc:${mIssc[1]}`;
+  return String(u).slice(0,8);
 };
 
 export function scoreWritable(x){
@@ -96,17 +103,48 @@ export const hex = s => new Uint8Array(s.match(/../g).map(b => parseInt(b,16)));
 
 function formatNotifyPayload(bytes){
   const hexStr = Array.from(bytes).map(b => b.toString(16).padStart(2,'0')).join(' ');
-  const printable = Array.from(bytes)
-    .filter(b => b !== 0)
-    .every(b => b >= 0x20 && b <= 0x7e);
-  if (printable && bytes.length >= 3) {
-    const ascii = Array.from(bytes)
-      .filter(b => b !== 0)
-      .map(b => String.fromCharCode(b))
-      .join('');
-    if (ascii.length >= 3) return `${hexStr}  "${ascii}"`;
+  const nonZero = Array.from(bytes).filter(b => b !== 0);
+  const printable = nonZero.length >= 3 && nonZero.every(b => b >= 0x20 && b <= 0x7e);
+  if (printable) {
+    const ascii = nonZero.map(b => String.fromCharCode(b)).join('');
+    return `${hexStr}  "${ascii}"`;
   }
   return hexStr;
+}
+
+function logDecodedYhkReply(bytes){
+  if (!bytes.length) return;
+  const nonZero = Array.from(bytes).filter(b => b !== 0);
+  const ascii = nonZero.every(b => b >= 0x20 && b <= 0x7e)
+    ? nonZero.map(b => String.fromCharCode(b)).join('')
+    : '';
+  if (ascii && ascii.includes('HV=')) {
+    const hv = /HV=([^,]+)/.exec(ascii)?.[1] || '?';
+    const sv = /SV=([^,]+)/.exec(ascii)?.[1] || '?';
+    const mv = parseInt(/VOLT=(\d+)mv/i.exec(ascii)?.[1] || '', 10);
+    const dpi = /DPI=([^,]+)/.exec(ascii)?.[1] || '?';
+    const volt = Number.isFinite(mv) ? `${(mv / 1000).toFixed(2)} V` : '?';
+    log(`  ↳ Status: HW ${hv} · FW ${sv} · Battery ${volt} · Width ${dpi} dots`, 'o');
+    if (pendingYhkQuery === 'info') pendingYhkQuery = null;
+    return;
+  }
+  if (ascii.startsWith('err:')) {
+    log('  ↳ Printer reported an error (possible overheat/pause).', 'w');
+    pendingYhkQuery = null;
+    return;
+  }
+  if (bytes.length === 1 && pendingYhkQuery) {
+    const b = bytes[0];
+    if (pendingYhkQuery === 'error') {
+      if (b & 0x40) log('  ↳ Heat/Error: OVERHEATING (bit 0x40 set) — let the head cool down.', 'w');
+      else if (b === 0x12) log('  ↳ Heat/Error: OK (normal temperature).', 'o');
+      else log(`  ↳ Heat/Error byte: 0x${b.toString(16).padStart(2,'0')}`, 'd');
+    } else if (pendingYhkQuery === 'paper') {
+      if (b === 0x12) log('  ↳ Paper: Present.', 'o');
+      else log(`  ↳ Paper: Check roll (byte 0x${b.toString(16).padStart(2,'0')}).`, 'w');
+    }
+    pendingYhkQuery = null;
+  }
 }
 
 export function setConnected(on){
@@ -157,6 +195,7 @@ export async function connect(){
       BT.notify = null;
       BT._notifies = [];
       BT.activeProtocol = null;
+      pendingYhkQuery = null;
       setConnected(false);
     });
     log(`Selected "${dev.name || dev.id}" — connecting GATT…`);
@@ -217,6 +256,7 @@ export async function connect(){
         nt.c.addEventListener('characteristicvaluechanged', ev => {
           const v = new Uint8Array(ev.target.value.buffer, ev.target.value.byteOffset, ev.target.value.byteLength);
           log(`← [${tag}] ${formatNotifyPayload(v)}`, 'd');
+          if (resolveProtocol() === 'yhk') logDecodedYhkReply(v);
         });
         BT._notifies.push(nt.c);
         if (!BT.notify) BT.notify = nt.c;
@@ -240,6 +280,7 @@ export function disconnect(){
   BT.notify = null;
   BT._notifies = [];
   BT.activeProtocol = null;
+  pendingYhkQuery = null;
   setConnected(false);
 }
 
@@ -287,11 +328,18 @@ export const CMD = {
   feed:    n => new Uint8Array([0x1b, 0x4a, clamp(n|0, 0, 255)]),
 };
 
-const YHK_DENSITY = [20, 25, 30]; // light, normal (WalkPrint default 0x19), dark
+function getYhkDensity(){
+  const input = $('#yhkHeat');
+  if (input && input.value !== '') {
+    const val = parseInt(input.value, 10);
+    if (Number.isFinite(val)) return clamp(val, 15, 65);
+  }
+  return YHK_DENSITY[clamp(S.density|0, 0, 2)];
+}
 
 export const CMD_YHK = {
   reset:       () => new Uint8Array([0x1b, 0x40]),
-  density:     d  => new Uint8Array([0x1d, 0x49, 0xf0, YHK_DENSITY[clamp(d|0, 0, 2)]]),
+  density:     d  => new Uint8Array([0x1d, 0x49, 0xf0, clamp(d|0, 15, 65)]),
   feedLines:   n  => new Uint8Array(clamp(n|0, 0, 20)).fill(0x0a),
   status:      () => new Uint8Array([0x1e, 0x47, 0x03]),
   errorStatus: () => new Uint8Array([0x10, 0x04, 0x03]),
@@ -304,8 +352,8 @@ function pxToYhkLines(px){
 }
 
 /* YHK / WalkPrint over ISSC BLE:
-   - 1D 49 F0 nn for thermal density
-   - 1B 40 once before the job
+   - 1D 49 F0 nn for thermal density (NO ESC @ after it: ESC @ discards the
+     print buffer and resets density back to the printer default)
    - one GS v 0 command per raster row (some firmware prints only row 0 of multi-row GS v 0)
    - writeWithResponse required so packets are acknowledged and not dropped
    - 0x0A repeated for trailing feed */
@@ -314,12 +362,11 @@ async function printMonoYhk(mono, w, h, opts){
   const { data, bpr } = packRows(mono, w, h);
   const bar = $('#progbar');
   const writeOpts = { forceWithResponse: true, chunkSize: 180, delay: 0 };
+  const heat = getYhkDensity();
   if (opts.progress !== false && bar) bar.style.width = '0%';
 
-  await writeBytes(CMD_YHK.density(S.density), null, writeOpts);
-  await sleep(80);
-  await writeBytes(CMD_YHK.reset(), null, writeOpts);
-  await sleep(80);
+  await writeBytes(CMD_YHK.density(heat), null, writeOpts);
+  await sleep(60);
 
   const pkt = new Uint8Array(8 + bpr);
   pkt.set([0x1d, 0x76, 0x30, 0x00, bpr & 0xff, (bpr >> 8) & 0xff, 0x01, 0x00], 0);
@@ -394,14 +441,17 @@ export async function sendLabel(text){
 }
 
 export async function probeChars(){
-  const list = BT._writable || [];
-  if (!list.length){ log('No writable characteristics to probe.', 'w'); return; }
+  const all = BT._writable || [];
+  const list = all.filter(x => !GENERIC_SERVICES.has(x.svc));
+  const skipped = all.length - list.length;
+  if (!list.length){ log('No non-generic writable characteristics to probe.', 'w'); return; }
   const saved = BT.write;
   const btn = $('#btnProbe');
   if (btn) btn.disabled = true;
-  log(`Probing ${list.length} characteristics (${PROTOCOL_LABELS[resolveProtocol()]}). Watch the paper.`);
+  log(`Probing ${list.length} characteristics (${PROTOCOL_LABELS[resolveProtocol()]})${skipped ? `, skipped ${skipped} generic` : ''}. Watch the paper.`);
   for (let i=0; i<list.length; i++){
-    const tag = `#${i} ${shortUuid(list[i].svc)}/${shortUuid(list[i].c.uuid)}`;
+    const idx = all.indexOf(list[i]);
+    const tag = `#${idx} ${shortUuid(list[i].svc)}/${shortUuid(list[i].c.uuid)}`;
     BT.write = list[i].c;
     log('  → ' + tag);
     try { await sendLabel(tag); await sleep(400); }
@@ -424,7 +474,8 @@ export async function doPrint(){
   if (!h || !S.els.length){ log('Nothing to print.', 'w'); return; }
   const btn = $('#btnPrint');
   if (btn) btn.disabled = true;
-  log(`Printing ${w}×${h} via ${PROTOCOL_LABELS[resolveProtocol()]} (${(Math.ceil(w/8)*h/1024).toFixed(1)} KiB)…`);
+  const extra = resolveProtocol() === 'yhk' ? `, heat=${getYhkDensity()}` : '';
+  log(`Printing ${w}×${h} via ${PROTOCOL_LABELS[resolveProtocol()]} (${(Math.ceil(w/8)*h/1024).toFixed(1)} KiB${extra})…`);
   try{
     await printMono(mono, w, h);
     log('Print finished.', 'o');
@@ -440,7 +491,10 @@ export async function doTest(){
   ctx.font = '700 30px sans-serif'; ctx.textBaseline = 'top';
   ctx.fillText('TEST STRIP', 6, 12);
   ctx.font = '18px sans-serif';
-  ctx.fillText(`${W} dots · ${PROTOCOL_LABELS[resolveProtocol()]}`, 6, 50);
+  const protoTag = resolveProtocol() === 'yhk'
+    ? `${PROTOCOL_LABELS.yhk} · heat ${getYhkDensity()}`
+    : PROTOCOL_LABELS[resolveProtocol()];
+  ctx.fillText(`${W} dots · ${protoTag}`, 6, 50);
   for (let x=0;x<W;x++){
     const v = Math.round(255 * x/(W-1));
     ctx.fillStyle = `rgb(${v},${v},${v})`;
@@ -453,7 +507,7 @@ export async function doTest(){
   const mono = toMono(lum, W, H, 'floyd', 128);
   const btn = $('#btnTest');
   if (btn) btn.disabled = true;
-  try{ await printMono(mono, W, H); log('Test strip sent.', 'o'); }
+  try{ await printMono(mono, W, H); log(`Test strip sent (${protoTag}).`, 'o'); }
   catch(e){ log('Test failed: ' + e.message, 'e'); }
   if (btn) btn.disabled = false;
 }
@@ -491,10 +545,18 @@ export async function queryStatus(){
   const writeOpts = { forceWithResponse: true, chunkSize: 180, delay: 0 };
   try{
     log('Querying YHK status (version/battery, error, paper)…', 'd');
+    pendingYhkQuery = 'info';
     await writeBytes(CMD_YHK.status(), null, writeOpts);
-    await sleep(150);
+    await sleep(250);
+    pendingYhkQuery = 'error';
     await writeBytes(CMD_YHK.errorStatus(), null, writeOpts);
-    await sleep(150);
+    await sleep(250);
+    pendingYhkQuery = 'paper';
     await writeBytes(CMD_YHK.paperStatus(), null, writeOpts);
-  }catch(e){ log('Status query failed: ' + e.message, 'e'); }
+    await sleep(400);
+    pendingYhkQuery = null;
+  }catch(e){
+    pendingYhkQuery = null;
+    log('Status query failed: ' + e.message, 'e');
+  }
 }

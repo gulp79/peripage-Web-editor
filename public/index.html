@@ -215,6 +215,13 @@
           <button data-d="0">Light</button><button data-d="1" class="on">Normal</button><button data-d="2">Dark</button>
         </div>
       </div>
+      <div class="f" id="yhkHeatRow" hidden>
+        <label style="display:flex; justify-content:space-between; align-items:center;">
+          <span>YHK heat (1D 49 F0)</span>
+          <span style="font-family:JetBrains Mono,monospace; font-size:10px; color:var(--tx2)">15–65 · rec. 40</span>
+        </label>
+        <input type="number" id="yhkHeat" value="40" min="15" max="65" step="1" style="font-family:JetBrains Mono">
+      </div>
       <div class="f grid2">
         <div><label>Feed after (px)</label><input type="number" id="feed" value="80" min="0" max="255" style="font-family:JetBrains Mono"></div>
         <div><label>Rows / packet</label><input type="number" id="chunkRows" value="255" min="8" max="255" style="font-family:JetBrains Mono"></div>

@@ -8,7 +8,7 @@ import { BORDERS, paint, repaintWhenFontsReady, getLast, setOnPainted } from './
 import { saveLayout, loadLayout, exportPng } from './persistence.js';
 import {
   connect, disconnect, doPrint, probeChars, doTest, feedPaper, resetPrinter,
-  selectCharacteristic, setProtocol, queryStatus
+  selectCharacteristic, setProtocol, queryStatus, YHK_DENSITY
 } from './bluetooth.js';
 import {
   saveCurrentAsPreset, deleteCustomPreset, exportPresets, exportSinglePreset,
@@ -766,6 +766,8 @@ export function initUI(){
   $$('#density button').forEach(b => b.onclick = () => {
     S.density = +b.dataset.d;
     $$('#density button').forEach(x => x.classList.toggle('on', x === b));
+    const yhkHeat = $('#yhkHeat');
+    if (yhkHeat) yhkHeat.value = String(YHK_DENSITY[clamp(S.density|0, 0, 2)]);
   });
 
   const btnGrid = $('#btnGrid');

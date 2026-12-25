@@ -257,15 +257,18 @@ unacknowledged packets, so this profile uses:
 
 | Purpose | Bytes |
 |---|---|
-| Darkness | `1d 49 f0 nn`  (`20` light, `25` normal, `30` dark) |
-| Reset (once per job) | `1b 40` (`ESC @`) |
+| Darkness | `1d 49 f0 nn`  (`25` light / WalkPrint default, `40` normal, `55` dark; fine-tunable `15–65`) |
 | Raster row (1 row/cmd) | `1d 76 30 00 xL xH 01 00` + row bytes |
 | Feed paper | `0a` repeated `n` times (derived from the Feed setting) |
+| Manual reset only | `1b 40` (`ESC @` — **not** sent before print jobs because it clears the buffer and resets density) |
 | Status query (optional) | `1e 47 03` (info/voltage), `10 04 03` (error/heat), `10 04 04` (paper) |
 
-Every write uses `writeWithResponse` (chunked at 180 bytes). All preferred notify
-characteristics (including both ISSC notify endpoints `49535343-1e4d-...` and
-`49535343-aca3-...`) are subscribed and printable ASCII responses are decoded in the log.
+Every write uses `writeWithResponse` (chunked at 180 bytes). `ESC @` is intentionally omitted
+from automatic print jobs so `1D 49 F0 nn` density stays active and buffered rows are not
+discarded. All preferred notify characteristics (including both ISSC notify endpoints
+`49535343-1e4d-...` and `49535343-aca3-...`) are subscribed, printable ASCII responses are
+decoded, and `Query printer status (YHK)` summarizes hardware/firmware version, battery
+voltage, overheat bit (`0x40`), and paper presence (`0x12`).
 
 ## Connecting
 

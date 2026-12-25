@@ -5,7 +5,7 @@
 import { S, setUid } from './state.js';
 import { STORAGE_KEY_LAYOUT } from './constants.js';
 import { $, $$ } from './dom.js';
-import { log } from './bluetooth.js';
+import { log, YHK_DENSITY } from './bluetooth.js';
 import { paint, ensureFonts } from './raster.js';
 
 export function saveLayout(){
@@ -35,6 +35,8 @@ export function loadLayout(onLoaded){
     const paperW = $('#paperW');
     if (paperW) paperW.value = String(S.width);
     $$('#density button').forEach(x => x.classList.toggle('on', +x.dataset.d === S.density));
+    const yhkHeat = $('#yhkHeat');
+    if (yhkHeat) yhkHeat.value = String(YHK_DENSITY[Math.max(0, Math.min(2, S.density|0))]);
     S.els.filter(e => e.type === 'image' && e.src).forEach(e => {
       const img = new Image();
       img.onload = () => { e._img = img; paint(); };
