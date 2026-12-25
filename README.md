@@ -258,6 +258,7 @@ unacknowledged packets, so this profile uses:
 | Purpose | Bytes |
 |---|---|
 | Darkness | `1d 49 f0 nn`  (`25` light / WalkPrint default, `40` normal, `55` dark; fine-tunable `15–65`) |
+| Low speed (optional) | `1d 49 f1 1e` (sent before density when toggled on; off by default) |
 | Raster row (1 row/cmd) | `1d 76 30 00 xL xH 01 00` + row bytes |
 | Feed paper | `0a` repeated `n` times (derived from the Feed setting) |
 | Manual reset only | `1b 40` (`ESC @` — **not** sent before print jobs because it clears the buffer and resets density) |
@@ -269,6 +270,12 @@ discarded. All preferred notify characteristics (including both ISSC notify endp
 `49535343-1e4d-...` and `49535343-aca3-...`) are subscribed, printable ASCII responses are
 decoded, and `Query printer status (YHK)` summarizes hardware/firmware version, battery
 voltage, overheat bit (`0x40`), and paper presence (`0x12`).
+
+Some YHK units (`HV=H1.0, SV=V1.01`) drop horizontal lines inside very dense or solid-black
+bands even in WalkPrint. Two optional YHK-only controls (both **Off** by default, hidden when
+using PeriPage) are provided under **Printer Settings**: **Anti-banding** (`Off` / `75%` /
+`66%` / `50%`, applying a staggered screen only to rows above the selected black-dot
+coverage without altering the preview) and **Low speed** (`1D 49 F1 1E`).
 
 ## Connecting
 

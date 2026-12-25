@@ -56,6 +56,8 @@ export function updateProtocolBadge(){
   if (btnStatus) btnStatus.hidden = !isYhk;
   const yhkHeatRow = $('#yhkHeatRow');
   if (yhkHeatRow) yhkHeatRow.hidden = !isYhk;
+  const yhkOptsRow = $('#yhkOptsRow');
+  if (yhkOptsRow) yhkOptsRow.hidden = !isYhk;
 }
 
 export function setProtocol(mode){
@@ -337,9 +339,53 @@ function getYhkDensity(){
   return YHK_DENSITY[clamp(S.density|0, 0, 2)];
 }
 
+function getYhkAntiBanding(){
+  const sel = $('#yhkAntiBanding');
+  const val = sel ? parseInt(sel.value, 10) : 0;
+  return (val === 75 || val === 66 || val === 50) ? val : 0;
+}
+
+function getYhkLowSpeed(){
+  const cb = $('#yhkLowSpeed');
+  return !!(cb && cb.checked);
+}
+
+const POPCOUNT8 = new Uint8Array(256);
+for (let i = 1; i < 256; i++) POPCOUNT8[i] = POPCOUNT8[i >> 1] + (i & 1);
+
+/* Optional YHK workaround: cap per-row black dot coverage with a staggered
+   screen pattern only on rows exceeding maxPct (leaves text rows untouched). */
+function applyAntiBandingToRow(src, dst, w, y, maxPct){
+  let black = 0;
+  for (let i = 0; i < src.length; i++) black += POPCOUNT8[src[i]];
+  if (black * 100 <= maxPct * w) {
+    dst.set(src);
+    return false;
+  }
+  dst.set(src);
+  if (maxPct === 75) {
+    const phase = ((y & 1) << 1) + ((y & 2) >> 1); // 0, 2, 1, 3 stagger
+    for (let x = 0; x < w; x++) {
+      if (((x + phase) & 3) === 0) dst[x >> 3] &= ~(0x80 >> (x & 7));
+    }
+  } else if (maxPct === 66) {
+    const phase = y % 3;
+    for (let x = 0; x < w; x++) {
+      if ((x + phase) % 3 === 0) dst[x >> 3] &= ~(0x80 >> (x & 7));
+    }
+  } else {
+    const phase = y & 1;
+    for (let x = 0; x < w; x++) {
+      if (((x + phase) & 1) === 0) dst[x >> 3] &= ~(0x80 >> (x & 7));
+    }
+  }
+  return true;
+}
+
 export const CMD_YHK = {
   reset:       () => new Uint8Array([0x1b, 0x40]),
   density:     d  => new Uint8Array([0x1d, 0x49, 0xf0, clamp(d|0, 15, 65)]),
+  lowSpeed:    () => new Uint8Array([0x1d, 0x49, 0xf1, 0x1e]),
   feedLines:   n  => new Uint8Array(clamp(n|0, 0, 20)).fill(0x0a),
   status:      () => new Uint8Array([0x1e, 0x47, 0x03]),
   errorStatus: () => new Uint8Array([0x10, 0x04, 0x03]),
@@ -363,19 +409,35 @@ async function printMonoYhk(mono, w, h, opts){
   const bar = $('#progbar');
   const writeOpts = { forceWithResponse: true, chunkSize: 180, delay: 0 };
   const heat = getYhkDensity();
+  const maxPct = getYhkAntiBanding();
+  const lowSpeed = getYhkLowSpeed();
   if (opts.progress !== false && bar) bar.style.width = '0%';
 
+  if (lowSpeed) {
+    await writeBytes(CMD_YHK.lowSpeed(), null, writeOpts);
+    await sleep(40);
+  }
   await writeBytes(CMD_YHK.density(heat), null, writeOpts);
   await sleep(60);
 
   const pkt = new Uint8Array(8 + bpr);
   pkt.set([0x1d, 0x76, 0x30, 0x00, bpr & 0xff, (bpr >> 8) & 0xff, 0x01, 0x00], 0);
+  const rowDst = pkt.subarray(8);
+  let thinned = 0;
   for (let y = 0; y < h; y++) {
-    pkt.set(data.subarray(y * bpr, (y + 1) * bpr), 8);
+    const rowSrc = data.subarray(y * bpr, (y + 1) * bpr);
+    if (maxPct > 0) {
+      if (applyAntiBandingToRow(rowSrc, rowDst, w, y, maxPct)) thinned++;
+    } else {
+      rowDst.set(rowSrc);
+    }
     await writeBytes(pkt, null, writeOpts);
     if (opts.progress !== false && bar && (y % 4 === 0 || y + 1 >= h)) {
       bar.style.width = Math.round(((y + 1) / h) * 100) + '%';
     }
+  }
+  if (maxPct > 0 && thinned > 0) {
+    log(`YHK anti-banding ${maxPct}%: thinned ${thinned}/${h} dense rows.`, 'd');
   }
 
   if (opts.feed !== false) {
@@ -474,7 +536,14 @@ export async function doPrint(){
   if (!h || !S.els.length){ log('Nothing to print.', 'w'); return; }
   const btn = $('#btnPrint');
   if (btn) btn.disabled = true;
-  const extra = resolveProtocol() === 'yhk' ? `, heat=${getYhkDensity()}` : '';
+  let extra = '';
+  if (resolveProtocol() === 'yhk') {
+    const parts = [`heat=${getYhkDensity()}`];
+    const ab = getYhkAntiBanding();
+    if (ab) parts.push(`anti-band=${ab}%`);
+    if (getYhkLowSpeed()) parts.push('low-speed');
+    extra = ', ' + parts.join(', ');
+  }
   log(`Printing ${w}×${h} via ${PROTOCOL_LABELS[resolveProtocol()]} (${(Math.ceil(w/8)*h/1024).toFixed(1)} KiB${extra})…`);
   try{
     await printMono(mono, w, h);
@@ -491,9 +560,14 @@ export async function doTest(){
   ctx.font = '700 30px sans-serif'; ctx.textBaseline = 'top';
   ctx.fillText('TEST STRIP', 6, 12);
   ctx.font = '18px sans-serif';
-  const protoTag = resolveProtocol() === 'yhk'
-    ? `${PROTOCOL_LABELS.yhk} · heat ${getYhkDensity()}`
-    : PROTOCOL_LABELS[resolveProtocol()];
+  let protoTag = PROTOCOL_LABELS[resolveProtocol()];
+  if (resolveProtocol() === 'yhk') {
+    const parts = [`heat ${getYhkDensity()}`];
+    const ab = getYhkAntiBanding();
+    if (ab) parts.push(`AB ${ab}%`);
+    if (getYhkLowSpeed()) parts.push('low speed');
+    protoTag = `${PROTOCOL_LABELS.yhk} · ${parts.join(' · ')}`;
+  }
   ctx.fillText(`${W} dots · ${protoTag}`, 6, 50);
   for (let x=0;x<W;x++){
     const v = Math.round(255 * x/(W-1));
