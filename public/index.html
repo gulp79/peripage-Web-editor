@@ -157,8 +157,21 @@
       <div class="f">
         <label>Device filter</label>
         <select id="filterMode" style="font-size:11.5px">
-          <option value="name">PeriPage / PPG name prefix</option>
+          <option value="supported" selected>PeriPage / YHK (recommended)</option>
+          <option value="peripage">PeriPage / PPG name prefix</option>
+          <option value="yhk">YHK / X6 name prefix</option>
           <option value="all">All Bluetooth devices</option>
+        </select>
+      </div>
+      <div class="f">
+        <label style="display:flex; justify-content:space-between; align-items:center;">
+          <span>Protocol</span>
+          <span id="protocolInfo" style="font-family:JetBrains Mono,monospace; font-size:10px; color:var(--tx2)">Auto</span>
+        </label>
+        <select id="protocolSel" style="font-size:11.5px">
+          <option value="auto" selected>Auto-detect by device (recommended)</option>
+          <option value="peripage">PeriPage A6 (manual)</option>
+          <option value="yhk">YHK / WalkPrint · ISSC BLE (manual)</option>
         </select>
       </div>
       <div class="f">
@@ -182,6 +195,7 @@
         <button class="mini" id="btnReset" disabled>Reset printer</button>
       </div>
       <button class="mini" id="btnProbe" disabled style="width:100%; margin-top:4px; font-family:JetBrains Mono,monospace">Probe every characteristic</button>
+      <button class="mini" id="btnStatus" disabled hidden style="width:100%; margin-top:6px; font-family:JetBrains Mono,monospace">Query printer status (YHK)</button>
       <div id="prog"><div id="progbar"></div></div>
     </div>
 

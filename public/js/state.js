@@ -12,6 +12,7 @@ export const S = {
   els: [],
   width: 384,
   density: 1,
+  protocol: 'auto', // 'auto' | 'peripage' | 'yhk'
   zoom: 1.5,
   grid: false,
   sel: null,
@@ -23,6 +24,8 @@ export const BT = {
   chars: [],
   write: null,
   notify: null,
+  activeProtocol: null,
+  _notifies: [],
   _writable: []
 };
 

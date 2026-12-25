@@ -206,6 +206,17 @@ on-screen preview is exactly the dot pattern that gets sent.
 
 ## Wire protocol
 
+The app supports two thermal printer protocols over BLE GATT and selects the right one
+automatically when a device connects (with a manual override in the **Protocol** dropdown):
+
+- Device names matching `YHK*` / `X6*` / `WalkPrint` (or connections using the ISSC
+  Transparent UART service `49535343-fe7d-4ae5-8fa9-9fafd205e455` when the name is not
+  conclusive) select **YHK / WalkPrint**.
+- Device names matching `PeriPage*` / `PPG*` / `A6*` / `PP*` select **PeriPage A6**.
+- Any other device falls back to **PeriPage A6** unless overridden manually.
+
+### PeriPage A6
+
 Raster data is standard ESC/POS `GS v 0`, wrapped in PeriPage's own reset and density
 commands. Derived from `bitrate16/peripage-python`.
 
@@ -237,15 +248,36 @@ A verified transcript for three rows per block:
 1b4a50                            feed
 ```
 
+### YHK / WalkPrint (ISSC BLE)
+
+Budget mini printers advertising as `YHK-XXXX` (paired with the WalkPrint app) expose the
+ISSC/Microchip Transparent UART service (`49535343-fe7d-4ae5-8fa9-9fafd205e455`). Some
+firmware revisions print only the first row of a multi-row `GS v 0` command and drop
+unacknowledged packets, so this profile uses:
+
+| Purpose | Bytes |
+|---|---|
+| Darkness | `1d 49 f0 nn`  (`20` light, `25` normal, `30` dark) |
+| Reset (once per job) | `1b 40` (`ESC @`) |
+| Raster row (1 row/cmd) | `1d 76 30 00 xL xH 01 00` + row bytes |
+| Feed paper | `0a` repeated `n` times (derived from the Feed setting) |
+| Status query (optional) | `1e 47 03` (info/voltage), `10 04 03` (error/heat), `10 04 04` (paper) |
+
+Every write uses `writeWithResponse` (chunked at 180 bytes). All preferred notify
+characteristics (including both ISSC notify endpoints `49535343-1e4d-...` and
+`49535343-aca3-...`) are subscribed and printable ASCII responses are decoded in the log.
+
 ## Connecting
 
-Press **Connect**. The app enumerates every GATT service it is allowed to see, logs each
-characteristic with its properties, and auto-selects a known write characteristic
-(`ff02`, `2af1`, `ae01`, Nordic UART, Microchip transparent UART…). It also subscribes to
-a notify characteristic if one exists.
+Press **Connect**. The default filter matches both **PeriPage / PPG** and **YHK / X6**
+printers (plus the ISSC UART service). The app enumerates every GATT service it is allowed
+to see, logs each characteristic with its properties, auto-selects a known write
+characteristic (`ff02`, `2af1`, `ae01`, Nordic UART, Microchip/ISSC transparent UART…),
+and auto-detects the protocol from the device name (or ISSC service UUID).
 
 Switch the device filter to **All Bluetooth devices** if the printer does not advertise a
-`PeriPage`/`PPG` name prefix.
+known prefix or service. Use the **Protocol** dropdown only if you need to force a profile
+manually.
 
 ### If no writable characteristic appears
 

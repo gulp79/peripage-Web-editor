@@ -7,7 +7,8 @@ import { FONTS, EMOJI, EMOJI_KEYWORDS, fontStack, clamp } from './constants.js';
 import { BORDERS, paint, repaintWhenFontsReady, getLast, setOnPainted } from './raster.js';
 import { saveLayout, loadLayout, exportPng } from './persistence.js';
 import {
-  connect, disconnect, doPrint, probeChars, doTest, feedPaper, resetPrinter, selectCharacteristic
+  connect, disconnect, doPrint, probeChars, doTest, feedPaper, resetPrinter,
+  selectCharacteristic, setProtocol, queryStatus
 } from './bluetooth.js';
 import {
   saveCurrentAsPreset, deleteCustomPreset, exportPresets, exportSinglePreset,
@@ -979,11 +980,17 @@ export function initUI(){
   const charSel = $('#charSel');
   if (charSel) charSel.onchange = e => selectCharacteristic(e.target.value);
 
+  const protocolSel = $('#protocolSel');
+  if (protocolSel) protocolSel.onchange = e => setProtocol(e.target.value);
+
   const btnPrint = $('#btnPrint');
   if (btnPrint) btnPrint.onclick = doPrint;
 
   const btnProbe = $('#btnProbe');
   if (btnProbe) btnProbe.onclick = probeChars;
+
+  const btnStatus = $('#btnStatus');
+  if (btnStatus) btnStatus.onclick = queryStatus;
 
   const btnTest = $('#btnTest');
   if (btnTest) btnTest.onclick = doTest;

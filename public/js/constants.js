@@ -70,31 +70,37 @@ export function validUuids(list, label){
   return Array.from(new Set(ok));
 }
 
+export const ISSC_SERVICE = '49535343-fe7d-4ae5-8fa9-9fafd205e455';
+export const ISSC_WRITE   = '49535343-8841-43f4-a8d4-ecbe34729bb3';
+export const ISSC_NOTIFY  = '49535343-1e4d-4bd9-ba61-23c647249616';
+export const ISSC_NOTIFY_AUX = '49535343-aca3-481c-91ec-d85e28a60318';
+
 export const KNOWN_SERVICES = validUuids([
   U16('ff00'), U16('18f0'), U16('ae30'), U16('fff0'), U16('ffe0'), U16('fee7'),
   U16('180f'), U16('180a'), U16('1800'), U16('1801'),
   'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
-  '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+  ISSC_SERVICE,
   '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
 ], 'service');
 
 export const PREFERRED_WRITE = validUuids([
   U16('ff02'), U16('2af1'), U16('ae01'), U16('fff2'), U16('fff1'), U16('ffe1'),
   'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f',
-  '49535343-8841-43f4-a8d4-ecbe34729bb3',
+  ISSC_WRITE,
   '6e400002-b5a3-f393-e0a9-e50e24dcca9e',
 ], 'write');
 
 export const PREFERRED_NOTIFY = validUuids([
   U16('ff01'), U16('2af0'), U16('ae02'), U16('fff1'),
-  '49535343-1e4d-4bd9-ba61-23c647249616',
+  ISSC_NOTIFY,
+  ISSC_NOTIFY_AUX,
   '6e400003-b5a3-f393-e0a9-e50e24dcca9e',
 ], 'notify');
 
 export const PRINTER_SERVICES = new Set([
   U16('ff00'), U16('18f0'), U16('ae30'), U16('fff0'), U16('ffe0'), U16('fee7'),
   'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
-  '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+  ISSC_SERVICE,
   '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
 ]);
 

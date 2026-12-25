@@ -28,7 +28,7 @@ function boot(){
     warn.push('<b>Web Bluetooth is not available here.</b> Use desktop Chrome, Edge or Chrome on Android, over <code>https://</code> or <code>http://localhost</code>.');
   else if (!window.isSecureContext)
     warn.push('<b>Insecure context.</b> Serve this page from <code>http://localhost</code> or HTTPS.');
-  warn.push('If the PeriPage only exposes Bluetooth Classic (SPP), no writable GATT characteristic will appear. Try "All Bluetooth devices".');
+  warn.push('If the printer only exposes Bluetooth Classic (SPP), no writable GATT characteristic will appear. Try "All Bluetooth devices".');
   const secWarn = $('#secWarn');
   if (secWarn) {
     secWarn.innerHTML = `<div class="warnbox">${warn.join('<hr style="border:0;border-top:1px solid rgba(245,158,11,.2);margin:7px 0">')}</div>`;
